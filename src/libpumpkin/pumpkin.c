@@ -3953,11 +3953,15 @@ int pumpkin_event_peek(void) {
 
 static void pumpkin_update_single_app(void) {
   int x, y, w, h;
-  uint64_t now;
+  static uint64_t frame;  // how long the previous update took, in us
+  uint64_t now, wait;
 
   now = sys_get_clock();
+  // Where one frame takes longer than the interval (software rendering on a slow ARM, such as the
+  // Nokia N900), every dirty rectangle would render the whole screen. Leave time for drawing.
+  wait = frame * 3 > 50000 ? frame * 3 : 50000;
 
-  if ((now - pumpkin_module.lastUpdate) > 50000) {
+  if ((now - pumpkin_module.lastUpdate) > wait) {
     if (pumpkin_module.fullrefresh) {
       draw_task(0, &x, &y, &w, &h);
       wman_update(pumpkin_module.wm, 0, 0, 0, pumpkin_module.tasks[0].width, pumpkin_module.tasks[0].height);
@@ -3978,7 +3982,8 @@ static void pumpkin_update_single_app(void) {
       }
       pumpkin_module.render = 0;
     }
-    pumpkin_module.lastUpdate = now;
+    pumpkin_module.lastUpdate = sys_get_clock();
+    frame = pumpkin_module.lastUpdate - now;
   }
 }
 
@@ -3999,36 +4004,26 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
     if ((ev = pumpkin_module.wp->event2(pumpkin_module.w, wait, &arg1, &arg2)) > 0) {
       switch (ev) {
         case WINDOW_KEYDOWN:
+          // The app gets its keyDownEvent from this message, with or without the input area (DIA).
           pumpkin_set_key(arg1);
-          if (pumpkin_module.dia) {
-            ev = 0;
-          } else {
-            *key = arg1;
-            *mods = pumpkin_module.modMask;
-            *buttons = 0;
-            ev = MSG_KEYDOWN;
-          }
+          *key = arg1;
+          *mods = pumpkin_module.modMask;
+          *buttons = 0;
+          ev = MSG_KEYDOWN;
           break;
         case WINDOW_KEYUP:
           if (arg1 == WINDOW_KEY_F12) {
             save_screen();
             ev = 0;
           } else {
-            if (pumpkin_module.dia) {
-              *key = pumpkin_reset_key(arg1);
-              *mods = pumpkin_module.modMask;
-              *buttons = 0;
-              ev = MSG_KEYUP;
-            } else {
-              *key = arg1;
-              *mods = 0;
-              *buttons = 0;
-              ev = MSG_KEYUP;
-              put_event(MSG_KEY, pumpkin_reset_key(arg1), pumpkin_module.modMask, 0);
-            }
+            pumpkin_reset_key(arg1);
+            *key = arg1;
+            *mods = pumpkin_module.modMask;
+            *buttons = 0;
+            ev = MSG_KEYUP;
           }
           break;
-        case WINDOW_BUTTONDOWN:
+case WINDOW_BUTTONDOWN:
           pumpkin_module.wp->status(pumpkin_module.w, &arg1, &arg2, &tmp);
           pumpkin_module.lastX = pumpkin_module.wp->average ? calibrate_x(arg1, arg2) : arg1;
           pumpkin_module.lastY = pumpkin_module.wp->average ? calibrate_y(arg1, arg2) : arg2;
@@ -4065,26 +4060,25 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
           *buttons = 0;
           ev = MSG_BUTTON;
           break;
-/*
-        case WINDOW_MOTION:
+        case WINDOW_MOTION: {
+          // Graffiti strokes and pen dragging in the application.
+          int x = pumpkin_module.wp->average ? calibrate_x(arg1, arg2) : arg1;
+          int y = pumpkin_module.wp->average ? calibrate_y(arg1, arg2) : arg2;
           ev = 0;
-          x = arg1;
-          y = arg2;
-          x = pumpkin_module.wp->average ? calibrate_x(arg1, arg2) : arg1;
-          y = pumpkin_module.wp->average ? calibrate_y(arg1, arg2) : arg2;
           if (!pumpkin_module.dia || !dia_stroke(pumpkin_module.dia, x, y)) {
-            if (x >= 0 && x < pumpkin_module.tasks[0].width && y >= 0 && y < pumpkin_module.tasks[0].height) {
+            if (pumpkin_module.buttonMask && x >= 0 && x < pumpkin_module.tasks[0].width && y >= 0 && y < pumpkin_module.tasks[0].height) {
               pumpkin_module.tasks[0].penX = x;
               pumpkin_module.tasks[0].penY = y;
               *key = x;
               *mods = y;
+              *buttons = 0;
               ev = MSG_MOTION;
             }
           }
           pumpkin_module.lastX = x;
           pumpkin_module.lastY = y;
           break;
-*/
+        }
         default:
           ev = 0;
           break;

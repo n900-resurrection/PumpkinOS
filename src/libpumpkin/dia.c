@@ -627,7 +627,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
           if (glyph) {
             debug(DEBUG_TRACE, "DIA", "glyph '%c'", glyph);
             if (current_task >= 0) {
-              pumpkin_forward_msg(current_task, MSG_KEY, glyph, 0, 0);
+              pumpkin_forward_msg(current_task, MSG_KEYDOWN, glyph, 0, 0);
+              pumpkin_forward_msg(current_task, MSG_KEYUP, glyph, 0, 0);
             }
           }
         }
@@ -669,7 +670,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
               default:
                 c = i;
                 if (current_task >= 0) {
-                  pumpkin_forward_msg(current_task, MSG_KEY, c, 0, 0);
+                  pumpkin_forward_msg(current_task, MSG_KEYDOWN, c, 0, 0);
+                  pumpkin_forward_msg(current_task, MSG_KEYUP, c, 0, 0);
                 }
                 if (dia->graffiti_state == GRAFFITI_SHIFT) {
                   KbdGrfSetState(0);

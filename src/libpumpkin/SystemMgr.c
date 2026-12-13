@@ -115,10 +115,13 @@ Boolean SysHandleEvent(EventPtr eventP) {
   switch (eventP->eType) {
     case keyDownEvent:
       if (eventP->data.keyDown.chr == vchrLaunch && (eventP->data.keyDown.modifiers & commandKeyMask)) {
-        debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
-        MemSet(&appStop, sizeof(EventType), 0);
-        appStop.eType = appStopEvent;
-        EvtAddEventToQueue(&appStop);
+        // In single app mode the launcher is the outermost app: stopping it would end PumpkinOS.
+        if (pumpkin_is_launched()) {
+          debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
+          MemSet(&appStop, sizeof(EventType), 0);
+          appStop.eType = appStopEvent;
+          EvtAddEventToQueue(&appStop);
+        }
         handled = true;
       }
       break;
