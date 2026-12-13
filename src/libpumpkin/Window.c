@@ -1094,6 +1094,80 @@ static UInt32 getPattern(win_module_t *module, WinHandle wh, Coord x, Coord y, P
   return c;
 }
 
+// Fast path for solid horizontal lines. The generic path locks the screen for every
+// pixel, which takes seconds to erase one window on a slow ARM (Nokia N900).
+// The first pixel is written the usual way and then repeated along the row.
+static Boolean fill_hline(win_module_t *module, Coord x1, Coord x2, Coord y, PatternType pattern) {
+  WinHandle wh = module->drawWindow;
+  BitmapType *bmp;
+  Coord cx1, cx2, cy, next, unused, x0, y0, width, height, left, right, first, last, row, x;
+  UInt16 density, rowBytes, bytes;
+  Boolean dbl, display;
+  UInt8 *bits, *src;
+  UInt32 c;
+  int step;
+
+  if (!wh || (pattern != blackPattern && pattern != whitePattern) || module->drawState.transferMode != winPaint) return false;
+  bmp = WinGetBitmap(wh);
+  if (!bmp || (BmpGetBitDepth(bmp) != 8 && BmpGetBitDepth(bmp) != 16)) return false;
+
+  density = BmpGetDensity(bmp);
+  display = wh == module->displayWindow || bmp == WinGetBitmap(module->displayWindow);
+  dbl = density == kDensityDouble && module->drawState.coordinateSystem == kCoordinatesStandard;
+  step = dbl ? 2 : 1;
+
+  cx1 = x1; cy = y; next = x1 + 1; cx2 = x2; unused = y;
+  pointTo(module, density, &cx1, &cy);
+  pointTo(module, density, &next, &unused);
+  pointTo(module, density, &cx2, NULL);
+  if (next - cx1 != step) return false;  // pixels would not be adjacent
+
+  if (cy < (Coord)WinGetField(wh, WindowFieldClippingBoundsY1) || cy > (Coord)WinGetField(wh, WindowFieldClippingBoundsY2)) return true;
+  left = (Coord)WinGetField(wh, WindowFieldClippingBoundsX1);
+  right = (Coord)WinGetField(wh, WindowFieldClippingBoundsX2);
+  while (cx1 < left && cx1 <= cx2) cx1 += step;
+  while (cx2 > right && cx2 >= cx1) cx2 -= step;
+  if (cx1 > cx2) return true;
+
+  if (WinGetFlag(wh, WindowFlagOffscreen)) {
+    x0 = y0 = 0;
+  } else {
+    x0 = (Coord)WinGetField(wh, WindowFieldWindowBoundsX);
+    y0 = (Coord)WinGetField(wh, WindowFieldWindowBoundsY);
+    if (density == kDensityDouble ||
+        (module->drawState.coordinateSystem == kCoordinatesNative && module->density == kDensityDouble)) {
+      x0 <<= 1;
+      y0 <<= 1;
+    }
+  }
+
+  BmpGetDimensions(bmp, &width, &height, &rowBytes);
+  first = x0 + cx1;
+  last = x0 + cx2 + step - 1;
+  row = y0 + cy;
+  if (first < 0 || row < 0 || first >= width || row >= height) return false;
+  if (last >= width) last = width - 1;
+
+  if ((bits = BmpGetBits(bmp)) == NULL) return false;
+  c = getPattern(module, wh, x1, y, pattern);
+  BmpPutBit(c, false, bmp, first, row, winPaint, dbl);
+
+  bytes = BmpGetBitDepth(bmp) / 8;
+  src = bits + row * rowBytes + first * bytes;
+  for (x = first + 1; x <= last; x++) {
+    MemMove(bits + row * rowBytes + x * bytes, src, bytes);
+  }
+  if (step == 2 && row + 1 < height) {
+    MemMove(src + rowBytes, src, (last - first + 1) * bytes);
+  }
+
+  if (wh == module->activeWindow || display) {
+    WinDirtyRegion(wh, first, row, last, row + step - 1);
+  }
+
+  return true;
+}
+
 static void draw_hline(win_module_t *module, Coord x1, Coord x2, Coord y, PatternType pattern) {
   Coord x, aux;
   UInt32 c, d;
@@ -1103,6 +1177,8 @@ static void draw_hline(win_module_t *module, Coord x1, Coord x2, Coord y, Patter
     x1 = x2;
     x2 = aux;
   }
+
+  if (fill_hline(module, x1, x2, y, pattern)) return;
 
   for (x = x1; x <= x2; x++) {
     c = getPattern(module, module->drawWindow, x, y, pattern);
