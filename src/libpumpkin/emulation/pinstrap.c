@@ -123,7 +123,13 @@ void palmos_pinstrap(uint32_t sp, uint16_t idx, uint32_t sel) {
       m68k_set_reg(M68K_REG_D0, err);
     }
     break;
-    //case pinSysGetOrientationTriggerState
+    case pinSysGetOrientationTriggerState: {
+      // UInt16 SysGetOrientationTriggerState(void)
+      UInt16 state = SysGetOrientationTriggerState();
+      debug(DEBUG_TRACE, "EmuPalmOS", "SysGetOrientationTriggerState(): %d", state);
+      m68k_set_reg(M68K_REG_D0, state);
+    }
+    break;
     case pinSysSetOrientationTriggerState: {
       // Err SysSetOrientationTriggerState(UInt16 triggerState)
       uint16_t triggerState = ARG16;
