@@ -2194,10 +2194,19 @@ int64_t sys_get_thread_time(void) {
 
 int sys_set_thread_name(char *name) {
 #if defined(LINUX)
+#if defined(__GLIBC__)
+#if !__GLIBC_PREREQ(2, 12)
+#define NO_PTHREAD_SETNAME_NP
+#endif
+#endif
+#if defined(NO_PTHREAD_SETNAME_NP)
+  (void)name;  // needs glibc 2.12, the Nokia N900 has 2.5
+#else
 #if !defined pthread_setname_np
   extern int pthread_setname_np (pthread_t __target_thread, const char *__name);
 #endif
   pthread_setname_np(pthread_self(), name);
+#endif
 #endif
   return 0;
 }
