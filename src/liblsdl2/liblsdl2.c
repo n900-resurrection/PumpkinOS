@@ -338,6 +338,10 @@ static int map_key(libsdl_window_t *window, SDL_Event *ev) {
         window->other = 0;
       }
 
+      // N900: no Home key on the keyboard, Ctrl+H returns to the Launcher
+      if (ev->key.keysym.sym == SDLK_h && (window->mods & WINDOW_MOD_CTRL)) {
+        key = WINDOW_KEY_HOME;
+      } else
       if (ev->key.keysym.sym < 256) {
         index = (window->mods << 8) | ev->key.keysym.sym;
         if (window->keymap[index].to && (window->keymap[index].mods & window->mods)) {
